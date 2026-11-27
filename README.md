@@ -106,8 +106,8 @@ This is the part every project gets, whatever machine it runs on. All of it is t
 - **Post-checks.** After the tester and the reviewer a script compares the repository with the previous role's
   commit: the tester may change only checks, the reviewer nothing. A role cannot quietly "fix" what it was meant to
   judge.
-- **Waves and one digest.** At most three product tasks run at once, prepared and answered before they start; a
-  question born inside a task stops only that task, and all of them reach you on one page when the wave ends.
+- **A rolling wave, two modes.** At most three prepared product tasks at once, a freed place taken at once; present,
+  questions come in small batches; away, only answered tasks start and questions reach you on one page.
 
 ## An example: a task, end to end
 
@@ -429,8 +429,9 @@ reach that person: rules that answer themselves, questions batched with a recomm
 description for anything visual, and a two-page model a human can hold in their head next to the long list the agents
 read.
 
-So product chains go in waves: at most three, prepared and answered before the start, launched together; a question
-born inside a chain stops only its task until one digest per wave (rule "Waves" in `rules/multi-agent.md`).
+So product chains go in a rolling wave: at most three, each prepared before the start, a freed place taken at once by
+the next prepared task; while the owner is present questions go in small batches, while away a question born inside a
+chain stops only its task until one digest (rule "Waves" in `rules/multi-agent.md`).
 
 Before a wave starts, its analyses are checked: the coordinator runs the analysis checker
 (`agents/analysis-checker.md`) on the analysis of every task of the wave that has one, product or plugin task alike. It

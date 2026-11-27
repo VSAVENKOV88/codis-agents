@@ -4,6 +4,18 @@ Every version of the codis-agents plugin, newest first. What the plugin does now
 [README.md](README.md); its [Technical reference](README.md#technical-reference) is the current state of every rule,
 key and script, and this file says when and why each one changed. Versions before 0.4.14 are in the git history.
 
+## Unreleased
+
+- **A rolling wave and two modes of the owner** (rule "Waves"; owner 2026-11-26). At most three product chains run at
+  once (at most two with acceptance in their own Docker stack); when one ends, the next prepared task takes its place
+  at once instead of the wave waiting for its slowest task. Present mode: the owner's questions go in small batches as
+  they come, the preparation of the next tasks runs next to the chains. Away mode (the owner's word, or no word for
+  about 2 h): only fully answered tasks start, a layer 3 question stops only its task, one digest. Replaces "launched
+  as one wave" and "No question to the owner while a wave runs"; "One digest per wave" stays for the away mode. Why:
+  the measure of 2026-11-26 (one day, 8 tasks): merged per calendar hour 0.42 -> 0.95, merge to next start 86 -> 1 min,
+  chains at once 0.89 -> 2.12, idle 51 % -> 12 %, IE per task 6.7M -> 7.3M on larger tasks; one task not faster, the
+  train queue 28 -> 48 min is the next bottleneck.
+
 ## 0.4.52 - 2026-11-19
 
 - **A train verdict is never taken from another task's log** (p-train-log-per-task). Under the Claude Code Workflow the

@@ -202,16 +202,17 @@ Larger changes run as a chain of agents, each in its own role:
   open"), not just a feature name. The review checks the scenario, not the wording.
 - A workflow gives agents only tasks the owner asked for, and says so explicitly; an agent that sees "the owner asked only for H" next to task F refuses F. <!-- role:scope -->
 
-## Waves: product chains in batches, one digest
+## Waves: a rolling wave, two modes of the owner
 
-- **At most three product chains at once, launched as one wave.** A product task is prepared before its chain starts:
-  the brief with its acceptance, the use cases and the matrix (or a diagnosis), the section "Mechanism" when the task
-  brings a new channel, protocol, timing or state, a mockup of all states for whatever the owner judges by the screen,
-  and the list of the owner's experiments. All open questions of the preparation go to the owner as one list, each
-  with a recommendation; the wave starts only after the answers, all its chains together, on the owner's word. The
-  tasks of one wave touch different surfaces; a task that continues another one (its next part, a task that waits
-  for its result) goes into the next wave. A chain of the process plugin is apart: at most one, its questions go into
-  the same digest.
+- **A rolling wave: at most three product chains at once, and a freed place is taken at once.** At most three
+  product chains run at once, and at most two of them with acceptance in their own Docker stack. When a chain ends
+  (done, stopped for the owner or the coordinator), the next prepared task takes its place at once: the wave no longer
+  waits for its slowest task. A product task starts only prepared: the brief with its acceptance, the use cases and
+  the matrix (or a diagnosis), the section "Mechanism" when the task brings a new channel, protocol, timing or state, a
+  mockup of all states for whatever the owner judges by the screen, the list of the owner's experiments, and the check
+  of its analysis with its Closure (below). A task never runs next to a task it continues or depends on (its next
+  part, a task that waits for its result, shared files): it starts after that one ends. A chain of the process plugin
+  is apart: at most one, its questions go the same way as those of the product chains.
 - **The analysis is checked before the start.** Every analysis a task of the wave runs on (its own matrix, a diagnosis,
   the analysis of the feature it was split from), of a product task and of a plugin task alike, is read by the analysis
   checker (`codis-agents:analysis-checker`, run by the coordinator, at most the model `opus`) before the chain starts;
@@ -230,21 +231,36 @@ Larger changes run as a chain of agents, each in its own role:
   Why (wave 2, 2026-11-02): three checks cost 0.46M tokens and about 20 minutes and found 14 significant gaps (a guard
   green without the fix, an acceptance bound to fail on the owner's data, a missed proxy path), against about 0.7M and
   35-60 minutes for one return of a task in wave 1.
-- **No question to the owner while a wave runs.** Layers 1 and 2 are decided by the coordinator as before (written
-  into the brief as candidates); a question of layer 3 stops only its own task, which waits for the digest, and the
-  others go on. A relaunch inside the wave that needs no answer of the owner (after an analyst, an environment stop,
-  a train verdict) is allowed; a relaunch that needs one goes through the digest. The only exception is something
-  irreversible or a threat to data or security: that goes to the owner at once.
-- **One digest per wave.** When every task of the wave is either done or waits for the owner, the coordinator writes
-  one page, per task: the result; what to check on the screen (steps, browser); the owner's questions, each with a
-  recommendation and the principle it may contradict; the coordinator's candidate decisions, which the owner may
-  overturn; the tails for the backlog. The same digest carries the questions of the next wave's preparation, which runs
-  while the current wave runs. One sitting with the owner answers all of it; then the next wave starts and the waiting
-  tasks are relaunched. Merges by the train and the progress board go on without the owner, as before.
-  Why (owner 2026-11-01, translated: "today the cognitive load was excessive - a risk of wrong or contradictory
-  decisions from me"): on 2026-11-01 about six product chains ran at once and their questions reached the owner one by
-  one through the day (a mechanism, two defects, mockups, plugin measures); questions born inside a chain cannot all be
-  prepared away, but they can wait for one sitting.
+- **Two modes of the owner: present and away.** The owner switches them in words ("I'm here", "busy until ...", in
+  the owner's own language, by sense); no word from the owner for more than about 2 h counts as away. The current mode
+  is shown on the project's progress board, when the project has one. In both modes layers 1 and 2 are decided by the
+  coordinator as before (written into the brief as candidates), and a relaunch that needs no answer of the owner
+  (after an analyst, an environment stop, a train verdict) goes on without the owner.
+- **Present: questions go in small batches as they come.** The coordinator sends the owner's questions in small
+  batches, each with a recommendation, as soon as they appear; the preparation of the next tasks runs next to the
+  chains, and its questions go at once too, so a prepared task is ready when a place frees.
+- **Away: only answered tasks start, one digest.** A freed place is taken only by a task whose questions are all
+  answered. A question of layer 3 born inside a task stops only that task, which waits for the digest; the others go
+  on. Only something irreversible or a threat to data or security goes to the owner at once.
+- **One digest for the away mode.** When the owner comes back (or every running task is done or waits for the
+  owner), the coordinator writes one page, per task: the result; what to check on the screen (steps, browser); the
+  owner's questions, each with a recommendation and the principle it may contradict; the coordinator's candidate
+  decisions, which the owner may overturn; the tails for the backlog. The same digest carries the questions of the
+  preparation of the next tasks. One sitting with the owner answers all of it; then the waiting tasks are relaunched
+  and the answered ones take free places. Merges by the train and the progress board go on without the owner, as
+  before.
+  Why the digest (owner 2026-11-01, translated: "today the cognitive load was excessive - a risk of wrong or
+  contradictory decisions from me"): on 2026-11-01 about six product chains ran at once and their questions reached
+  the owner one by one through the day (a mechanism, two defects, mockups, plugin measures); questions born inside a
+  chain cannot all be prepared away, but they can wait for one sitting.
+  Why the rolling wave and the two modes (owner 2026-11-26, translated: "I would make two modes depending on my load";
+  after the measure: "yes, write it"). Replaces: "At most three product chains at once, launched as one wave" and "No
+  question to the owner while a wave runs" (p-waves, 2026-11-01); "One digest per wave" stays for the away mode. The
+  measure of 2026-11-26 (one day, 8.4 h, 8 tasks; against the waves of 2026-11-19..25): merged per calendar hour
+  0.42 -> 0.95; from a merge to the next start, median 86 min -> 1 min; chains at once on average 0.89 -> 2.12; time
+  with no chain running 51 % -> 12 %; IE per task without growth (median 6.7M -> 7.3M, on larger tasks: 1038 -> 1280
+  lines). One task did not get faster (start to merge, median 2.3 -> 2.6 h), and the train queue grew from 28 to 48
+  min (median): the train is the next bottleneck. The data are one day and few tasks.
 
 ## Waiting, context and cost
 

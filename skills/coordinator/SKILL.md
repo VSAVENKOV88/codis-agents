@@ -46,9 +46,10 @@ one. For whatever the owner judges by the screen, show a mockup of all states be
    the check snapshots its HEAD and status; a task with `noAnalysis` has none to check.
 5. **Run.** Skill `codis-agents:role-chain` with the tasks. Independent tasks run in parallel; heavy steps queue in
    the memory slots, so do not start more chains than the machine's slots can serve. At most two chains with
-   acceptance in Docker at once. Product chains go in waves (rule "Waves"): at most three, prepared and answered by the
-   owner before the start, launched together on the owner's word; no question to the owner while the wave runs (a
-   layer 3 question stops only its task); one digest per wave when every task is done or waits.
+   acceptance in Docker at once. Product chains go in a rolling wave (rule "Waves"): at most three, each started only prepared,
+   and a freed place is taken at once by the next prepared task. Owner present: questions go in small batches as they
+   come. Owner away (their word, or no word for ~2 h; the mode is shown on the progress board): only fully answered
+   tasks start, a layer 3 question stops only its task, one digest when the owner is back.
 6. **Route.** With `guardSubsetCommand` the branch of a `done` task has ridden the integration train already: `green`
    - the arc branch moved, nothing to merge; `green-unmerged` - merge `refs/runs/train/<id>` (named in the task's
    `train.result`) into the arc's worktree yourself; a stop `arc-red` or `coordinator` halts the queue - fix the arc or
