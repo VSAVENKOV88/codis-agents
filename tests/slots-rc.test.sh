@@ -17,7 +17,8 @@
 #   of the marked group led by perl `run`, not its leader; K11 the command's signal dispositions (INT/QUIT ignored as a
 #   background job, TERM default); K12a STOP+CONT of the holder's group (at once, paused, exit 0); K12b both groups;
 #   G3 a holder that lost the race writes 75 to its code file; G4 SLOT_RETRY_RC=75 under STOP+CONT goes back to the
-#   queue; G5 kill -9 of the holder after STOP+CONT of its group: 137; F1 the holder's code is the leader's code file,
+#   queue; G5 kill -9 of the holder after STOP+CONT of its group: 137; G5b the holder's own KILL of a leader that got
+#   STOP+CONT (no code file): 137; F1 the holder's code is the leader's code file,
 #   F2 slot_run's is the holder's code file (each file wins over the exit status it accompanies).
 H=${SLOTS_H:-${0:A:h:h}/scripts}
 zmodload zsh/datetime zsh/system
@@ -184,6 +185,16 @@ waitfor '[[ -e $T/g3.held ]]'
 perl $H/slot-group.pl lead zsh $H/slot-holder.zsh $T/g3.got $S1 true; rc=$?
 ok "G3. a holder that lost the race exits 75 and writes 75 to <got-file>.rc" '(( rc == 75 )) && [[ $(cat $T/g3.got.rc 2>/dev/null) == 75 ]]' "rc $rc, file '$(cat $T/g3.got.rc 2>&1)'"
 kill -9 $f3 2>/dev/null
+
+# G5b: the holder alone (as slot_run starts it), its command ignores TERM: TERM to the holder, STOP+CONT of the command's
+# group in the pause, then the holder's KILL takes the leader too (no code file). zsh holds the stop, the continue and
+# the KILL of the leader for `wait`; the holder's code (<got-file>.rc) is the last of them, 137
+: > $T/g5.got; rm -f $T/g5.got.rc
+SLOT_KILL_GRACE=1.5 perl $H/slot-group.pl lead zsh $H/slot-holder.zsh $T/g5.got $S1 sh -c 'trap "" TERM; while :; do sleep 0.1; done' > $T/g5.out 2>&1 & h5=$!; BG+=$h5
+waitfor "[[ -n \$(mgroup $S1) ]]" 100; G=$(mgroup $S1); GROUPS_MADE+=$G
+sleep 0.3; kill -TERM $h5; sleep 0.4; sc 0 $G
+bwait $h5 100; rc=$?
+ok "G5b. the holder's KILL of a leader after its STOP+CONT: the holder's code is 137 (not 145 or 19), in <got-file>.rc too" '(( rc == 137 )) && [[ $(cat $T/g5.got.rc 2>/dev/null) == 137 ]]' "rc $rc, file '$(cat $T/g5.got.rc 2>/dev/null)'; $(cat $T/g5.out)"
 
 # the code files are the source, not the exit status: a copy of slot-group.pl whose leader writes the code + 100 to the
 # file (it still exits with the code), and a holder stand-in that writes 7 to <got-file>.rc and exits 3
