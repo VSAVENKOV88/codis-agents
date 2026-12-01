@@ -11,7 +11,7 @@
 # Cells K1-K12, K12a, K12b of the p-slot-rc19 diagnosis and its check (G3-G6):
 #   K1 STOP and CONT at once to the command's group, exit 0; K2 the same, exit 3, heavy.sh and medium.sh; K3 STOP, a
 #   pause of 0.3 s, CONT; K4 the command's own 19 / 145 (also under STOP+CONT), 127, 126; K5 a command killed by TERM
-#   (by itself, from outside): 143; K6 TERM to heavy.sh under STOP+CONT: 143, slot free, no marker or code file left;
+#   (by itself, from outside): 143; K5b TERM to the group, trapped by the command: its code; K6 TERM to heavy.sh under STOP+CONT: 143, slot free, no marker or code file left;
 #   K7 the leader gone, a member left: the command's code, not 137; K8 KILL to the whole group after STOP+CONT: 137;
 #   K9 kill -9 of the holder: the code file of the dead group is removed by the next waiter; K10 the command is a member
 #   of the marked group led by perl `run`, not its leader; K11 the command's signal dispositions (INT/QUIT ignored as a
@@ -130,6 +130,11 @@ heavy_bg() { $H/heavy.sh "$@" > $T/run.out 2>&1 & p=$!; BG+=$p; waitfor "[[ -n \
 heavy_bg zsh -c 'print -r -- $$ > '$T'/k5.c; sleep 1.5; exit 3'
 waitfor '[[ -s $T/k5.c ]]'; sc 0 $G; kill -TERM $(<$T/k5.c); bwait $p 100; RC=$?; JRC=$(jrc)
 ok "K5. the command killed by TERM from outside after STOP+CONT: 143" '[[ $RC == 143 && $JRC == 143 ]]' "$(say)"
+
+# K5b: TERM to the whole group from outside: the leader ignores it, the command handles it and its code stands
+heavy_bg sh -c 'trap "exit 5" TERM; sleep 1.5 & wait'
+sleep 0.3; kill -TERM -- -$G; bwait $p 100; RC=$?; JRC=$(jrc)
+ok "K5b. TERM to the command's group, the command traps it and exits 5: heavy.sh 5 (the perl leader ignores TERM)" '[[ $RC == 5 && $JRC == 5 ]]' "$(say)"
 
 # K6: TERM to heavy.sh while its command runs, both groups stopped and continued before
 heavy_bg sh -c 'sleep 20'
