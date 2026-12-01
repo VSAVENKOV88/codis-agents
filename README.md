@@ -1217,9 +1217,10 @@ the command is never exec-ed in its place. Before its first instruction the comm
 `<slot>.exec.<pgid>` (`scripts/slot-group.pl`; perl is required, it tells `EPERM` from `ESRCH`, which zsh cannot). The
 command is a member of that group, not its leader: the group is led by the perl of `slot-group.pl run`, which forks
 the command, ignores TERM/INT/HUP, waits for it with `waitpid` and writes its code to `<slot>.rc.<pgid>`; the holder
-takes the code from there and writes its own to a file `slot_run` reads. The code never comes from zsh's `wait`, which
-after a SIGSTOP + SIGCONT to a group hands out 145 or 19 before the exit (zsh 5.9), so a stop and continue of the
-command's or the holder's group no longer replaces the code. A slot stays busy while its lock is held, or a marker names a group that lives, or a marker cannot be read:
+takes the code from there and writes its own to a file `slot_run` reads. The code comes from zsh's `wait` only when such
+a file is missing (its writer killed by KILL before writing it); `wait` after a SIGSTOP + SIGCONT to a group hands out
+145 or 19 before the exit (zsh 5.9), so with the files a stop and continue of the command's or the holder's group no
+longer replaces the code. A slot stays busy while its lock is held, or a marker names a group that lives, or a marker cannot be read:
 a command left behind by a dead holder, and every member of its group, keeps the slot until it ends. Only the holder
 stops the command: INT, TERM or HUP to `heavy.sh` / `medium.sh` / `guards-all.sh` (or to their process group: Ctrl-C,
 `wait-step.js`) goes to the holder, which sends TERM and CONT to the command's group, waits `SLOT_KILL_GRACE` (30 s, the

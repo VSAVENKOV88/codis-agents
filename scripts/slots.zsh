@@ -9,10 +9,12 @@
 # Linux) for the whole command. The HOLDER (scripts/slot-holder.zsh) leads a process group of its own, takes the lock
 # (-t 0: busy - exit 75, "lost the race"), writes the got-file, runs the command in a process group of its own whose
 # leader is the perl of `slot-group.pl run` (the command is that perl's child), and exits with the command's code.
-# CODE: the code travels through files, never through zsh's `wait`, which hands a SIGSTOP (145) and a SIGCONT (19) of a
-# background child to the caller before its exit (zsh 5.9, measured in the p-slot-rc19 diagnosis): the leader writes
-# the command's code from waitpid(2) to <slot>.rc.<pgid>, the holder its own code to <got-file>.rc, which slot_run
-# reads (_slot_holder_rc). A code file never makes a slot busy. Measured on macOS (experiments E1-E3 of the U1 analysis): the holder dies
+# CODE: the code travels through files, because zsh's `wait` hands a SIGSTOP (145) and a SIGCONT (19) of a background
+# child to the caller before its exit (zsh 5.9, measured in the p-slot-rc19 diagnosis): the leader writes the command's
+# code from waitpid(2) to <slot>.rc.<pgid>, the holder its own code to <got-file>.rc, which slot_run reads
+# (_slot_holder_rc). Only when a code file is missing (its writer killed by KILL before writing it) does the code come
+# from `wait`: the last status before "not a child" (the holder: 137 without one; slot_run: 127 without one). A code
+# file never makes a slot busy. Measured on macOS (experiments E1-E3 of the U1 analysis): the holder dies
 # (kill -9 too) - the kernel drops the lock; the command opening and closing its slot file in its own process does not
 # drop the lock (fcntl locks belong to the process that took them). Rule: the holder never opens its own slot file in
 # its own process after taking the lock - closing any descriptor of that file drops an fcntl lock (man zshmodules); so

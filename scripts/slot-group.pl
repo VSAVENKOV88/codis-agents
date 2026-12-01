@@ -16,7 +16,8 @@
 #                               place), then exits with that code. The code is taken from waitpid(2) because zsh's
 #                               `wait` hands a background child's stop (145) and continue (19) to the caller before its
 #                               exit (zsh 5.9, measured in the p-slot-rc19 diagnosis): a SIGSTOP + SIGCONT to the
-#                               group never changes the code here. Only the holder reads and removes the code file
+#                               group never changes the code here. The holder reads and removes the code file; the
+#                               waiter that next takes the slot removes the code files of dead groups (slots.zsh)
 #   alive <pgid...>             0 when any of the groups lives: kill(-pgid, 0) succeeds, or fails with EPERM (a group of
 #                               another user, or a group whose only members are zombies - macOS answers EPERM for it);
 #                               1 when all are gone (ESRCH). A pgid below 2 counts as alive: kill(-1, 0) would ask about
