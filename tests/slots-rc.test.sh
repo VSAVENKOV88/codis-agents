@@ -159,7 +159,7 @@ waitfor '[[ -s $T/k9.c ]]'; hg=$(hgroup $G); sleep 0.3
 sc 0 $hg; sleep 0.2; kill -9 $hg; bwait $p 100; RC=$?; JRC=$(jrc)
 ok "G5. STOP+CONT of the holder's group, then kill -9 of the holder: heavy.sh 137 (not 19)" '[[ $RC == 137 && $JRC == 137 ]]' "$(say)"
 waitfor "! kill -0 -- -$G 2>/dev/null" 50
-ok "K9. the command ended after its holder died: its code file has no reader and the slot is free" '! kill -0 -- -$G 2>/dev/null && ! busy $S1' "$(leftover)"
+ok "K9. the command ended after its holder died: its leader wrote 3 to a code file nobody reads; the slot is free" '! kill -0 -- -$G 2>/dev/null && [[ $(cat $S1.rc.$G 2>/dev/null) == 3 ]] && ! busy $S1' "$(leftover)"
 $H/heavy.sh true > $T/k9.out 2>&1; rc=$?
 ok "K9. ... the next waiter takes the slot and removes the dead group's marker and code file" '(( rc == 0 )) && [[ -z $(leftover) ]]' "rc $rc, left '$(leftover)'"
 

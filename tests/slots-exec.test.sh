@@ -9,7 +9,8 @@
 # Cells A'1-A'29 of the A2b-1a analysis (A'23, the terminal of the owner, is a Known gap of the README, no case here):
 #   A'1 a live marked group holds a free lock; A'2 EPERM (a group of root; a group whose only member is a zombie)
 #   holds it; A'3 a dead marker frees it and is removed; A'4 a marker that cannot be read holds it and is named;
-#   A'5 the marker exists before the command's first instruction, the command leads its own group; A'6/A'7
+#   A'5 the marker exists before the command's first instruction, the command is a member of the marked group, whose
+#   leader is its parent, the perl of slot-group.pl run; A'6/A'7
 #   slot-hold.sh: one "acquired" line, released by "release" or by EOF, journal kind hold with SLOT_LABEL; A'8 kill -9
 #   of the holder: the marker keeps the slot until the command ends; A'9 a waiter stops at once on TERM; A'10-A'14
 #   CODIS_SLOT_HELD; A'15 slot-journal.js and kinds hold/nested; A'16 a plain run as before; A'17 leftovers of the group
@@ -85,11 +86,12 @@ tm 20 $H/heavy.sh zsh -c 'exit 4' > $T/16.out 2>&1; rc=$?
 ok "A'16. heavy.sh of a plain command: its code (4), the slot free at once, no marker left" '(( rc == 4 )) && ! busy $S1 && [[ -z $(markers) ]] && (( EPOCHREALTIME - t0 < 1.9 ))' "rc $rc, markers '$(markers)', $(( EPOCHREALTIME - t0 )) s; $(tail -3 $T/16.out)"
 ok "A'16. ... one journal line kind single with its code" '[[ $(grep -c $'"'"'\tsingle\t'"'"' $SLOT_JOURNAL) == 1 ]] && grep -q $'"'"'\theavy\t1\tsingle\t[0-9]*\t4\t'"'"' $SLOT_JOURNAL' "$(cat $SLOT_JOURNAL)"
 
-# A'5. the marker exists before the first instruction of the command; the command leads its own group
-tm 20 $H/heavy.sh zsh -c 'g=$(perl -e "print getpgrp"); print -r -- "$g $$ $(ls $SLOT_PATH.exec.* 2>/dev/null)" > '$T'/5.seen' > $T/5.out 2>&1; rc=$?
+# A'5. the marker exists before the first instruction of the command; the command is a member of the marked group, led
+# by its parent (the perl of slot-group.pl run, which waits for it and writes its code)
+tm 20 $H/heavy.sh zsh -c 'g=$(perl -e "print getpgrp"); print -r -- "$g $$ $PPID $(ls $SLOT_PATH.exec.* 2>/dev/null)" > '$T'/5.seen' > $T/5.out 2>&1; rc=$?
 s5=( $(<$T/5.seen) )
-ok "A'5. the command leads its own process group (pgid == its pid)" '(( rc == 0 )) && [[ -n $s5[1] && $s5[1] == $s5[2] ]]' "rc $rc seen '$s5'; $(tail -3 $T/5.out)"
-ok "A'5. ... and its marker <slot>.exec.<pgid> is there at its first instruction" '[[ $s5[3] == $S1.exec.$s5[1] ]]' "seen '$s5'"
+ok "A'5. the command runs in a process group of its own slot, led by its parent (pgid == its ppid != its pid)" '(( rc == 0 )) && [[ -n $s5[1] && $s5[1] != $s5[2] && $s5[1] == $s5[3] ]]' "rc $rc seen '$s5'; $(tail -3 $T/5.out)"
+ok "A'5. ... and its marker <slot>.exec.<pgid> is there at its first instruction" '[[ $s5[4] == $S1.exec.$s5[1] ]]' "seen '$s5'"
 ok "A'5. ... removed after the group ended" '[[ -z $(markers) ]]' "$(markers)"
 
 # A'1. a free lock and a marker of a live group: busy, the waiter does not run; the group ends - the waiter runs
@@ -165,7 +167,7 @@ tm 5 $H/slot-hold.sh large < /dev/null > $T/h3.out 2>&1; rc=$?
 ok "A'6. slot-hold.sh with a class other than medium or heavy: 64" '(( rc == 64 ))' "rc $rc; $(cat $T/h3.out)"
 
 # A'8. kill -9 of the holder while the command lives: the lock is gone, the marker keeps the slot until the command ends
-$H/heavy.sh zsh -c 'print -r -- $$ > '$T'/8.c; sleep 30' > $T/8.out 2>&1 & w8=$!; BG+=$w8
+$H/heavy.sh zsh -c 'print -r -- $(perl -e "print getpgrp") > '$T'/8.c; sleep 30' > $T/8.out 2>&1 & w8=$!; BG+=$w8
 waitfor '[[ -s $T/8.c ]]'; c8=$(<$T/8.c); GROUPS_MADE+=$c8
 h8=$(holder_of $w8)
 ok "A'8. (setup) the holder found" '[[ -n $h8 ]]' "children of $w8: $(pgrep -P $w8 | tr '\n' ' ')"
@@ -253,7 +255,7 @@ print -r -- $! > '$T'/18.sib
 ( trap "" TERM; sleep 60 ) &
 print -r -- $! > '$T'/18.kid
 trap "" TERM
-print -r -- $$ > '$T'/18.c
+print -r -- $(perl -e "print getpgrp") > '$T'/18.c
 while :; do sleep 0.2; done' > $T/s18.zsh
 s18() { # s18 <name> <how: TERM|INT|HUP|group> [second]
   rm -f $T/18.term $T/18.c $T/18.ran
@@ -284,7 +286,7 @@ s18 "A'19 a second TERM in the pause" TERM second
 # says so and leaves, the marker stays and holds the slot until the group is gone
 print -r -- 'perl -MPOSIX -e '"'"'my $c = getpgrp; my $p = fork; if (!$p) { setpgrp(0,0); my $x = fork; if (!$x) { POSIX::setpgid(0, $c) or exit 9; exit 0 }
   open my $f, ">", "'$T'/20.p"; print $f "$$\n"; close $f; sleep 60; exit 0 } select(undef, undef, undef, 0.5); exit 0'"'"'
-print -r -- $$ > '$T'/20.c' > $T/s20.zsh
+print -r -- $(perl -e "print getpgrp") > '$T'/20.c' > $T/s20.zsh
 t0=$EPOCHREALTIME
 tm 20 $H/heavy.sh zsh $T/s20.zsh > $T/20.out 2>&1; rc=$?; dt=$(( EPOCHREALTIME - t0 ))
 c20=$(<$T/20.c 2>/dev/null); p20=$(<$T/20.p 2>/dev/null); GROUPS_MADE+=( $c20 $p20 )
@@ -299,7 +301,7 @@ ok "A'20. the group gone: the next waiter takes the slot and removes the marker"
 # A'21. KILL to the group of heavy.sh (no TERM before it): heavy.sh is gone, the command runs on in its slot (lock and
 # marker) to its end, then the slot is free
 rm -f $T/21.done $T/21.c
-lead $H/heavy.sh zsh -c 'print -r -- $$ > '$T'/21.c; sleep 2; touch '$T'/21.done' > $T/21.out 2>&1 & w21=$!; BG+=$w21; GROUPS_MADE+=$w21
+lead $H/heavy.sh zsh -c 'print -r -- $(perl -e "print getpgrp") > '$T'/21.c; sleep 2; touch '$T'/21.done' > $T/21.out 2>&1 & w21=$!; BG+=$w21; GROUPS_MADE+=$w21
 waitfor '[[ -s $T/21.c ]]'; c21=$(<$T/21.c); GROUPS_MADE+=$c21
 gkill $w21; wait $w21 2>/dev/null
 sleep 0.3

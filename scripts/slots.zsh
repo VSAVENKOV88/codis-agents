@@ -7,8 +7,12 @@
 #          medium + heavy together (with the optional legacy lock) <= SLOT_TOTAL_MAX (default 4).
 # A slot is a file <SLOTS_DIR>/<class>.<i>.lock held with `zsystem flock` (fcntl, zsh/system; the same on macOS and
 # Linux) for the whole command. The HOLDER (scripts/slot-holder.zsh) leads a process group of its own, takes the lock
-# (-t 0: busy - exit 75, "lost the race"), writes the got-file, runs the command as its CHILD in a process group of its
-# own, waits for it and exits with its code. Measured on macOS (experiments E1-E3 of the U1 analysis): the holder dies
+# (-t 0: busy - exit 75, "lost the race"), writes the got-file, runs the command in a process group of its own whose
+# leader is the perl of `slot-group.pl run` (the command is that perl's child), and exits with the command's code.
+# CODE: the code travels through files, never through zsh's `wait`, which hands a SIGSTOP (145) and a SIGCONT (19) of a
+# background child to the caller before its exit (zsh 5.9, measured in the p-slot-rc19 diagnosis): the leader writes
+# the command's code from waitpid(2) to <slot>.rc.<pgid>, the holder its own code to <got-file>.rc, which slot_run
+# reads (_slot_holder_rc). A code file never makes a slot busy. Measured on macOS (experiments E1-E3 of the U1 analysis): the holder dies
 # (kill -9 too) - the kernel drops the lock; the command opening and closing its slot file in its own process does not
 # drop the lock (fcntl locks belong to the process that took them). Rule: the holder never opens its own slot file in
 # its own process after taking the lock - closing any descriptor of that file drops an fcntl lock (man zshmodules); so
@@ -18,11 +22,13 @@
 # held, OR a marker names a group that lives (kill(-pgid, 0) succeeds or fails with EPERM - perl tells EPERM from ESRCH,
 # zsh cannot), OR a marker's name does not end in a group number. So a command left behind by a dead holder, and any
 # member of its group, keeps the slot until it ends (measured in A2b-0, c5c/c5d). Several markers per slot are allowed
-# (slot-hold.sh's loop and the group the adapter of a codex role starts in it). A marker of a dead group is removed by
-# the waiter that takes the slot, under admit.lock, before its holder starts. Only this version reads markers: a waiter
+# (slot-hold.sh's loop and the group the adapter of a codex role starts in it). A marker of a dead group, and a code file
+# <slot>.rc.<pgid> left by a leader whose holder was gone, are removed by the waiter that takes the slot, under
+# admit.lock, before its holder starts. Only this version reads markers: a waiter
 # of an older copy on the same slot directory sees the lock alone (README, Known gaps).
 # STOP: only the holder stops the command. slot_run's trap (INT/TERM/HUP to the caller, or to its process group) sends
-# TERM to the holder and waits for it; the holder sends TERM and CONT to the command's group, waits SLOT_KILL_GRACE s for
+# TERM to the holder and waits for it; the holder sends TERM and CONT to the command's group (its perl leader ignores
+# TERM, INT and HUP and leaves once the command has ended), waits SLOT_KILL_GRACE s for
 # it to be gone, KILLs it and waits up to SLOT_EMPTY_WAIT s more; the slot is given only after that. The same stop runs
 # when the command has exited and members of its group remain. A group not gone after KILL keeps its marker (the slot
 # stays busy until it ends). KILL without a TERM before it (kill -9 of the caller or of the holder) does not stop the
@@ -539,9 +545,10 @@ slot_run() {
         fi
         if [[ -n $slot ]]; then
           # the slot was found free under admit.lock: every marker left on it names a dead group (and a half-written
-          # one a dead writer) - removed before the holder starts, so it never meets a marker of its own command
-          rm -f $slot.exec.*(N) $slot.exectmp.*(N)
-          : > $got; : >> $slot   # zsystem flock does not create the file; created here, never by the holder
+          # one a dead writer) - removed before the holder starts, so it never meets a marker of its own command; the
+          # code files of those groups (written by a leader whose holder was gone) go with them
+          rm -f $slot.exec.*(N) $slot.exectmp.*(N) $slot.rc.*(N) $slot.rctmp.*(N)
+          : > $got; rm -f $got.rc; : >> $slot   # zsystem flock does not create the file; created here, never by the holder
           # The holder (scripts/slot-holder.zsh, in a group of its own): lock (-t 0, busy -> 75), got-file, the command
           # in a group of its own, its code. kind/retry/priority are not for the children.
           SLOT_KIND= SLOT_RETRY_RC= SLOT_PRIORITY= SLOT_LABEL= SLOT_PATH=$slot perl $_SLOT_GROUP lead zsh $_SLOTS_HERE/slot-holder.zsh "$got" "$slot" "$@" 0<&0 &
@@ -562,12 +569,12 @@ slot_run() {
             zsystem flock -u $fd
             break
           fi
-          wait $holder 2>/dev/null; hrc=$?; holder=
+          _slot_holder_rc $holder $got; hrc=$REPLY; holder=
           if (( killed || hrc != 75 )); then
             # signalled before the command started, or the holder could not start (no group): nothing ran
             (( killed )) && hrc=143
             (( hrc == 143 )) || print -u2 -r -- "slot_run: the slot holder exited $hrc before the command started"
-            zsystem flock -u $fd; [[ -n $qf ]] && rm -f $qf; rm -f $got
+            zsystem flock -u $fd; [[ -n $qf ]] && rm -f $qf; rm -f $got $got.rc
             _slot_journal $treq - $(_slot_now) $class - $kind $hrc "${jcmd[@]}"; trap - INT TERM HUP; return $hrc
           fi
           why="slot $slot was taken first"   # lost the race for the file (75: held by a waiter without a ticket) - again
@@ -582,7 +589,7 @@ slot_run() {
       sleep $SLOT_POLL & nap=$!; wait $nap; nap=
     done
     # a trapped signal interrupts `wait`: wait again while the holder lives (it is stopping the command)
-    while true; do wait $holder; rc=$?; kill -0 $holder 2>/dev/null || break; done
+    _slot_holder_rc $holder $got; rc=$REPLY
     (( killed )) && rc=143
     holder=
     _slot_journal $treq $tacq $(_slot_now) $class $jslot $kind $rc "${jcmd[@]}"
@@ -592,8 +599,25 @@ slot_run() {
     _slot_q_take "$qnum" $class $kind $prio && qf=$SLOT_QF
   done
   trap - INT TERM HUP
-  rm -f $got
+  rm -f $got $got.rc
   return $rc
+}
+
+# _slot_holder_rc <holder pid> <got-file> - REPLY: the holder's code, once it is gone. The holder writes it to
+# <got-file>.rc before it exits (scripts/slot-holder.zsh); that file is the source, because zsh's `wait` hands a stop
+# (145) and a continue (19) of a background child to the caller before its exit (zsh 5.9, p-slot-rc19 diagnosis), so
+# after a SIGSTOP + SIGCONT to the holder's group its first answer is not the code. `wait` is called while the holder
+# lives (a trapped signal interrupts it) and, without the file (the holder killed by KILL), repeated until "not a
+# child": the last status before it is the holder's.
+_slot_holder_rc() {
+  local h=$1 f=$2.rc e=$2.wait s v last=
+  while true; do
+    : > $e; wait $h 2>$e; s=$?
+    [[ -s $e ]] && break
+    last=$s
+  done
+  rm -f $e
+  if [[ -f $f ]] && v=$(<$f) && [[ $v == <0-255> ]]; then REPLY=$v; else REPLY=${last:-127}; fi
 }
 
 # _slot_nested <class> <command...> - the command inside a slot this process already holds (CODIS_SLOT_HELD, see the

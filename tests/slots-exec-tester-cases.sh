@@ -70,12 +70,12 @@ exbusy() { if [[ -x /usr/bin/lockf ]]; then ! /usr/bin/lockf -s -t 0 $GUARDS_EXC
 export SLOT_KILL_GRACE=20
 rm -f $T/1.c
 lead $H/heavy.sh zsh -c 'sh -c "trap \"exit 0\" TERM; kill -STOP \$\$; while :; do sleep 0.1; done" & print -r -- $! > '$T'/1.kid; print -r -- $$ > '$T'/1.c; trap "exit 0" TERM; kill -STOP $$; while :; do sleep 0.1; done' > $T/1.out 2>&1 & w1=$!; BG+=$w1; GROUPS_MADE+=$w1
-waitfor '[[ -s $T/1.c ]]'; c1=$(<$T/1.c); kid1=$(<$T/1.kid); GROUPS_MADE+=$c1
+waitfor '[[ -s $T/1.c ]]'; c1=$(<$T/1.c); kid1=$(<$T/1.kid); g1=$(ps -o pgid= -p ${c1:-0} | tr -d ' '); GROUPS_MADE+=$g1
 waitfor "[[ \$(ps -o stat= -p $c1) == T* && \$(ps -o stat= -p $kid1) == T* ]]" 30
 ok "TC1. (setup) the command and its child are stopped" '[[ $(ps -o stat= -p $c1) == T* && $(ps -o stat= -p $kid1) == T* ]]' "$(ps -o pid,stat,command -p $c1,$kid1)"
 t0=$EPOCHREALTIME; kill -TERM $w1
 bwait $w1 150; rc=$?; dt=$(( EPOCHREALTIME - t0 ))
-ok "TC1. TERM to heavy.sh of a stopped group: 143 within 3 s (not after SLOT_KILL_GRACE 20 s), nothing left, marker gone" '(( rc == 143 && dt < 3 )) && ! galive $c1 && [[ -z $(markers) ]] && ! busy $S1' "rc $rc in $dt s, markers '$(markers)'; $(tail -2 $T/1.out)"
+ok "TC1. TERM to heavy.sh of a stopped group: 143 within 3 s (not after SLOT_KILL_GRACE 20 s), nothing left, marker gone" '(( rc == 143 && dt < 3 )) && [[ -n $g1 ]] && ! galive $g1 && [[ -z $(markers) ]] && ! busy $S1' "rc $rc in $dt s, markers '$(markers)'; $(tail -2 $T/1.out)"
 # TC1b. a normal end (rc 3) with a stopped leftover in the group: it ends at once, not after SLOT_KILL_GRACE (once the
 # leader is gone the group is orphaned, and the kernel itself sends HUP and CONT to its stopped members; the stop of
 # slot-group.pl sends CONT too)
@@ -86,7 +86,7 @@ ok "TC1b. a stopped leftover after a normal end: code 3 within 3 s (not after SL
 export SLOT_KILL_GRACE=2
 
 # TC2. medium.sh x TERM, the command ignores TERM: medium slot held in the pause, 143, then free
-print -r -- 'trap "" TERM; print -r -- $$ > '$T'/2.c; while :; do sleep 0.2; done' > $T/s2.zsh
+print -r -- 'trap "" TERM; print -r -- $(perl -e "print getpgrp") > '$T'/2.c; while :; do sleep 0.2; done' > $T/s2.zsh
 lead $H/medium.sh zsh $T/s2.zsh > $T/2.out 2>&1 & w2=$!; BG+=$w2; GROUPS_MADE+=$w2
 waitfor '[[ -s $T/2.c ]]'; c2=$(<$T/2.c); GROUPS_MADE+=$c2
 ok "TC2. (setup) medium.sh runs its command in the medium slot, marked" 'busy $M1 && [[ -e $M1.exec.$c2 ]]' "markers '$(markers)'"

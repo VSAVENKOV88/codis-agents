@@ -3,11 +3,20 @@
 # leader of a new group nor tell EPERM from ESRCH after kill(2); perl does both with its core modules (/usr/bin/perl on
 # macOS; the remote runner requires perl already, scripts/corpus-remote.js).
 #   lead <command...>           this process leads a new group, then becomes the command (the slot holder)
-#   run <slot> <command...>     the same for the command of a slot, which first names its group in the exec marker
+#   run <slot> <command...>     this process leads a new group <pgid> = its pid and names it in the exec marker
 #                               <slot>.exec.<pgid> (content "<pgid>", written as <slot>.exectmp.<pgid> and renamed into
 #                               place: a reader never sees half a marker, and no code of the command runs before it);
 #                               with SLOT_EXEC_NOTE set it also appends "<pgid>" to that file (the train lock,
-#                               scripts/train-lock.js); the command does not inherit SLOT_EXEC_NOTE
+#                               scripts/train-lock.js); the command does not inherit SLOT_EXEC_NOTE. Then it forks: the
+#                               child, with the signal dispositions this process started with, becomes the command (a
+#                               member of the group, not its leader); this process stays the leader, ignores TERM, INT
+#                               and HUP (the group's stop reaches the command, and the leader leaves when the command
+#                               has ended), waits for the command with waitpid(pid, 0) and writes its code (the exit
+#                               status, or 128 + the signal) to <slot>.rc.<pgid> (as <slot>.rctmp.<pgid>, renamed into
+#                               place), then exits with that code. The code is taken from waitpid(2) because zsh's
+#                               `wait` hands a background child's stop (145) and continue (19) to the caller before its
+#                               exit (zsh 5.9, measured in the p-slot-rc19 diagnosis): a SIGSTOP + SIGCONT to the
+#                               group never changes the code here. Only the holder reads and removes the code file
 #   alive <pgid...>             0 when any of the groups lives: kill(-pgid, 0) succeeds, or fails with EPERM (a group of
 #                               another user, or a group whose only members are zombies - macOS answers EPERM for it);
 #                               1 when all are gone (ESRCH). A pgid below 2 counts as alive: kill(-1, 0) would ask about
@@ -19,7 +28,8 @@
 #                               before its setpgrp (no group <pgid> yet) gets the same signals as the pid <pgid>. It
 #                               is the only place that signals the command of a slot
 # Exit codes of lead and run when the command cannot start: 127 not found, 126 not executable (as zsh), 72 no new
-# group, 73 the marker cannot be written (the command does not run unmarked).
+# group, 73 the marker cannot be written (the command does not run unmarked), 71 (run) the fork failed; 70 (run) waitpid
+# of the command failed (no code file).
 use strict;
 use warnings;
 use POSIX ();
@@ -59,7 +69,27 @@ if ($cmd eq 'lead') {
   if (defined(my $note = delete $ENV{SLOT_EXEC_NOTE})) {
     if ($note ne '' && open(my $n, '>>', $note)) { print $n "$$\n"; close $n; }
   }
-  become(@ARGV);
+  # the leader ignores TERM/INT/HUP from before the fork on; the child gets back the dispositions perl started with
+  # (a background job of a non-interactive zsh starts with INT and QUIT ignored, and the command keeps that)
+  my %start = map { $_ => $SIG{$_} } qw(TERM INT HUP);
+  $SIG{$_} = 'IGNORE' for keys %start;
+  my $kid = fork();
+  unless (defined $kid) { print STDERR "slot_run: refused - fork: $!\n"; exit 71; }
+  if ($kid == 0) {
+    $SIG{$_} = $start{$_} // 'DEFAULT' for keys %start;
+    become(@ARGV);
+  }
+  my $w;
+  do { $w = waitpid($kid, 0) } while ($w == -1 && $! + 0 == POSIX::EINTR());
+  my $st = $?;
+  if ($w != $kid) { print STDERR "slot_run: waitpid of the command $kid: $!\n"; exit 70; }
+  my $rc = POSIX::WIFSIGNALED($st) ? 128 + POSIX::WTERMSIG($st) : POSIX::WEXITSTATUS($st);
+  my ($rt, $rf) = ("$slot.rctmp.$$", "$slot.rc.$$");
+  unless (open($f, '>', $rt) && print($f "$rc\n") && close($f) && rename($rt, $rf)) {
+    print STDERR "slot_run: the code file $rf cannot be written: $! (the holder takes the code from wait)\n";
+    unlink $rt;
+  }
+  exit $rc;
 } elsif ($cmd eq 'alive') {
   exit(alive(@ARGV) ? 0 : 1);
 } elsif ($cmd eq 'pgrp') {
