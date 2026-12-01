@@ -1,6 +1,6 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.4.51-informational" alt="Version 0.4.51"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.4.53-informational" alt="Version 0.4.53"></a>
   <a href="https://claude.com/claude-code"><img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin"></a>
   <a href="#codex-cli"><img src="https://img.shields.io/badge/Codex%20CLI-preview-yellow" alt="Codex CLI: preview"></a>
 </p>
@@ -459,7 +459,7 @@ writes that into the report's section Closure. A task with `noAnalysis` gets no 
 | `rules/multi-agent.md` | the process rules; lines marked `<!-- role:<id> -->` go into every role prompt |
 | `hooks/hooks.json` | PreToolUse on Bash: refuses `git add -A` / `git add .`, pushes to protected branches or of protected tags, and `git remote set-head` / writes of `git symbolic-ref refs/remotes/<remote>/HEAD` / `git update-ref` on it and `git update-ref --stdin`, in any letter case, Unicode case folding included (they move the default branch the hooks protect); an abbreviated long option (`--del`, `--mi`) counts as the option; with `--git-dir` / `--work-tree` / `GIT_DIR` / `GIT_WORK_TREE` / `GIT_COMMON_DIR` the config is looked up from those paths too and a push is refused (use `-C`); git's global options before the subcommand are read by a table measured against git, and one outside it is refused; a commit or a reset of the arc branch under a live train (`<sharedDir>/train/lock/owner.json` names it as `base`): wait for the train (`train.js status`) or ride as a passenger |
 | `scripts/slots.zsh`, `heavy.sh`, `medium.sh` | memory slots for heavy and medium jobs, with a FIFO queue |
-| `scripts/slot-holder.zsh`, `slot-group.pl`, `slot-hold.sh` | the holder of a slot (its own process group; it stops the command's group), the process groups and exec markers of slot commands (perl), and a slot held while stdin stays open (for the adapter of a codex role) |
+| `scripts/slot-holder.zsh`, `slot-group.pl`, `slot-hold.sh` | the holder of a slot (its own process group; it stops the command's group), the process groups, exec markers and code files of slot commands (perl: the leader of the command's group waits for it with `waitpid` and writes its code to `<slot>.rc.<pgid>`), and a slot held while stdin stays open (for the adapter of a codex role) |
 | `scripts/stand.sh`, `stand.js` | the ticket of the project's shared stand (queue, holder, reset at issue and release) and its commands from the config |
 | `scripts/slot-journal.js` | summary of the slot journal: queue wait and hold per class and per worktree |
 | `scripts/guards-all.sh` | a full guard run of one worktree in a heavy slot, with a shared worker budget; an absolute worktree path brings its own project config (`config.js path --from <dir>`: the nearest `.claude/codis-agents.json` from it upwards, over `$CLAUDE_PROJECT_DIR` and the cwd; an explicit `$CODIS_AGENTS_CONFIG` still wins), a relative name is resolved by the config of the cwd as before - or on the remote runner (`scripts/guards-remote.js`, machine key `remote` with project key `remoteRun`; `--local` keeps it here); `--select <base>` runs only the selection of the task's diff (`guards-select.js --only-args` into `guardSubsetCommand`, its own log `guards-<name>.select.txt`, the quarantine read only, nothing selected - exit 0 and nothing runs, an unknown base - 65; remotely only with `remoteRun.subsetCommand`); `--guards <names file>` runs the same selection mode for the guards of a JSON array of names (the attribution of a red train); new reds rerun alone (`guardRerun`); a run on the same HEAD with a clean tracked tree that ended with exit 0 is not repeated ("reused, HEAD <sha>" and the saved summary; `--force` runs anyway); the main working copy of a repository is refused with 78 (`--main-checkout` runs it, for a project without worktrees); flaky guards go into the project's quarantine (`guardBaseline`); a remote run sends it with the run, the runner's own call `--quarantine-read-only` subtracts it without writing, and this machine writes the flaky guards of the log that comes back (a broken quarantine or a refused transfer: exit 69); `--no-quarantine` neither reads nor writes it; in a guard run of a codex role (`CODIS_GUARDS_EXEC`) the guards of `guardNeeds` never run (`{skipArgs}`, or left out of a selection) and a run that would be green exits 79 incomplete |
@@ -1211,11 +1211,15 @@ unreadable source, an unknown OS) gives one line "swap not measured (...) - not 
 slot is then refused as "memory not measured". Inside a container `/proc/meminfo` shows the memory of the host.
 
 A slot is held by a small zsh (`scripts/slot-holder.zsh`) in a process group of its own that takes `zsystem flock` (an
-fcntl lock) on the slot file, runs the command as its child in another process group of its own and exits with its
-code. The holder never opens its own slot file after taking the lock (closing any descriptor of the file would drop an
-fcntl lock), so the command is never exec-ed in its place. Before its first instruction the command names its group in
-an exec marker `<slot>.exec.<pgid>` (`scripts/slot-group.pl`; perl is required, it tells `EPERM` from `ESRCH`, which zsh
-cannot), and a slot stays busy while its lock is held, or a marker names a group that lives, or a marker cannot be read:
+fcntl lock) on the slot file, runs the command in another process group of its own and exits with its code. The holder
+never opens its own slot file after taking the lock (closing any descriptor of the file would drop an fcntl lock), so
+the command is never exec-ed in its place. Before its first instruction the command's group is named in an exec marker
+`<slot>.exec.<pgid>` (`scripts/slot-group.pl`; perl is required, it tells `EPERM` from `ESRCH`, which zsh cannot). The
+command is a member of that group, not its leader: the group is led by the perl of `slot-group.pl run`, which forks
+the command, ignores TERM/INT/HUP, waits for it with `waitpid` and writes its code to `<slot>.rc.<pgid>`; the holder
+takes the code from there and writes its own to a file `slot_run` reads. The code never comes from zsh's `wait`, which
+after a SIGSTOP + SIGCONT to a group hands out 145 or 19 before the exit (zsh 5.9), so a stop and continue of the
+command's or the holder's group no longer replaces the code. A slot stays busy while its lock is held, or a marker names a group that lives, or a marker cannot be read:
 a command left behind by a dead holder, and every member of its group, keeps the slot until it ends. Only the holder
 stops the command: INT, TERM or HUP to `heavy.sh` / `medium.sh` / `guards-all.sh` (or to their process group: Ctrl-C,
 `wait-step.js`) goes to the holder, which sends TERM and CONT to the command's group, waits `SLOT_KILL_GRACE` (30 s, the

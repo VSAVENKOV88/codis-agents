@@ -4,8 +4,19 @@ Every version of the codis-agents plugin, newest first. What the plugin does now
 [README.md](README.md); its [Technical reference](README.md#technical-reference) is the current state of every rule,
 key and script, and this file says when and why each one changed. Versions before 0.4.14 are in the git history.
 
-## Unreleased
+## 0.4.53 - 2026-12-01
 
+- **A slot gives the command's own code after a SIGSTOP + SIGCONT** (p-slot-rc19). zsh 5.9 hands every state change of
+  a background child to `wait` one by one (stopped: 145, continued: 19, then the exit), and the holder and `slot_run`
+  took the first one: after a stop and continue of the command's or the holder's group (an outside event that reaches
+  every group of the Mac every few days) `heavy.sh` / `medium.sh` returned 19 or 145 and the journal said the same; on
+  2026-11-30 a train whose part here was green (exit 0) halted the queue as `coordinator` on exit 19. Now the perl of
+  `slot-group.pl run` leads the command's group, forks the command, ignores TERM/INT/HUP, waits with
+  `waitpid(kid, 0)` and writes the code to `<slot>.rc.<pgid>`; the holder reads it (and writes its own code, 75 and 143
+  included, to `<got-file>.rc` for `slot_run`); without a file `wait` is repeated until "not a child" and the last
+  status counts. The command is a member of its slot's group, no longer its leader (`tests/slots-exec.test.sh` A'5);
+  the waiter that takes a slot removes the code files of dead groups with their markers. New exit codes of `run`: 71
+  (fork failed), 70 (waitpid failed). Guard `tests/slots-rc.test.sh`.
 - **A rolling wave and two modes of the owner** (rule "Waves"; owner 2026-11-26). At most three product chains run at
   once (at most two with acceptance in their own Docker stack); when one ends, the next prepared task takes its place
   at once instead of the wave waiting for its slowest task. Present mode: the owner's questions go in small batches as
