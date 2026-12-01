@@ -65,7 +65,7 @@ xbusy() { if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -k -t 0 $1 true 2>/dev
 #     kill -9 of the first holder - the second waits while the command left behind lives, then takes the slot
 (
   export SLOT_HEAVY_N=1
-  "$H/heavy.sh" zsh -c 'print -r -- $PPID > '$T'/a3.ppid; print -r -- $$ > '$T'/a3.cmd; print -r -- $SLOT_PATH > '$T'/a3.slot
+  "$H/heavy.sh" zsh -c 'print -r -- $(ps -o ppid= -p $PPID) > '$T'/a3.ppid; print -r -- $$ > '$T'/a3.cmd; print -r -- $SLOT_PATH > '$T'/a3.slot
     while [[ ! -e '$T'/rel.a3 && ! -e '$T'/rel.ALL ]]; do sleep 0.05; done' > $T/a3a.out 2>&1 & print -r -- $! > $T/a3a.pid
   waitfor "[[ -s $T/a3.slot ]]"
   "$H/heavy.sh" zsh -c 'print -r -- $SLOT_PATH > '$T'/a3b.slot' > $T/a3b.out 2>&1 & print -r -- $! > $T/a3b.pid

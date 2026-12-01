@@ -82,12 +82,14 @@ xhold() { local c=( zsh -c 'touch '$T'/$1.held; while [[ ! -e '$T'/rel.$1 && ! -
 
 [[ -f $H/slots.zsh ]] || { print -r -- "  FAIL no $H/slots.zsh"; exit 1; }
 
-# 1. the holder is a waiting zsh with the command as its child; the slot is held; the code passes through
-"$H/heavy.sh" zsh -c 'print -r -- $PPID > '$T'/1.ppid; print -r -- $SLOT_PATH > '$T'/1.slot
+# 1. the holder is a waiting zsh; the command is the child of the perl that leads its group (slot-group.pl run), which
+# is the holder's child; the slot is held; the code passes through
+"$H/heavy.sh" zsh -c 'print -r -- $PPID $(ps -o ppid= -p $PPID) > '$T'/1.ppid; print -r -- $SLOT_PATH > '$T'/1.slot
   while [[ ! -e '$T'/rel.1 && ! -e '$T'/rel.ALL ]]; do sleep 0.05; done; exit 7' > $T/1.out 2>&1 & P=$!; BG+=$P
 waitfor '[[ -s $T/1.slot ]]'
-pp=$(<$T/1.ppid 2>/dev/null); comm=$(ps -o comm= -p ${pp:-0} 2>/dev/null); comm=${${comm## #}:t}
-ok '1. the command is a child of a zsh holder (not of lockf, not exec-ed in place of the holder)' '[[ $comm == zsh ]]' "parent ${pp}: '$comm'"
+pp=( $(<$T/1.ppid 2>/dev/null) ); comm=$(ps -o comm= -p ${pp[1]:-0} 2>/dev/null); comm=${${comm## #}:t}
+hcomm=$(ps -o comm= -p ${pp[2]:-0} 2>/dev/null); hcomm=${${hcomm## #}:t}
+ok '1. the command is a child of perl run, a child of a zsh holder (not of lockf, not exec-ed in place of the holder)' '[[ $comm == perl* && $hcomm == zsh ]]' "parent ${pp[1]}: '$comm', its parent ${pp[2]}: '$hcomm'"
 ok '1. the slot file is held while the command runs' 'busy $(<$T/1.slot)' "$(<$T/1.slot)"
 touch $T/rel.1; bwait $P; rc=$?
 ok '1. the command exit code passes through the holder (7)' '(( rc == 7 ))' "$rc $(<$T/1.out)"
@@ -100,17 +102,18 @@ waitfor '[[ -s $T/2.slot ]]'
 ok '2. the command opened and closed its slot file - the slot is still held' 'busy $(<$T/2.slot)' "$(<$T/2.out)"
 touch $T/rel.2; bwait $P
 
-# 3. kill -9 of the holder: its lock is dropped; the command left behind keeps the slot by its exec marker until it ends
-"$H/heavy.sh" zsh -c 'print -r -- $PPID > '$T'/3.ppid; print -r -- $$ > '$T'/3.cmd; print -r -- $SLOT_PATH > '$T'/3.slot
+# 3. kill -9 of the holder (the parent of the perl that leads the command's group): its lock is dropped; the command
+# left behind keeps the slot by its exec marker until it ends
+"$H/heavy.sh" zsh -c 'print -r -- $(ps -o ppid= -p $PPID) > '$T'/3.ppid; print -r -- $$ $(perl -e "print getpgrp") > '$T'/3.cmd; print -r -- $SLOT_PATH > '$T'/3.slot
   while [[ ! -e '$T'/rel.3 && ! -e '$T'/rel.ALL ]]; do sleep 0.05; done' > $T/3.out 2>&1 & P=$!; BG+=$P
 waitfor '[[ -s $T/3.slot ]]'
-s3=$(<$T/3.slot); c3=$(<$T/3.cmd)
+s3=$(<$T/3.slot); c3=( $(<$T/3.cmd) )
 ok '3. (setup) the slot is held' 'busy $s3'
 kill -9 $(<$T/3.ppid); bwait $P 2>/dev/null
 waitfor '! busy $s3' 30
 ok '3. kill -9 of the holder - its lock is dropped' '! busy $s3'
-ok '3. ... the command it left behind lives and its exec marker <slot>.exec.<its group> remains' 'kill -0 $c3 2>/dev/null && [[ -e $s3.exec.$c3 ]]' "$(print -r -- $s3.exec.*(N:t))"
-stop $c3
+ok '3. ... the command it left behind lives and its exec marker <slot>.exec.<its group> remains' 'kill -0 $c3[1] 2>/dev/null && [[ -e $s3.exec.$c3[2] ]]' "$(print -r -- $s3.exec.*(N:t))"
+stop $c3[2]
 
 # 4. a holder that loses the race for the file exits 75 without running the command; slot_run queues again
 : > $T/4.ran; fhold $SLOTS_DIR/heavy.1.lock r4; waitfor '[[ -e $T/r4.held ]]'
