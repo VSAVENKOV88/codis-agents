@@ -17,7 +17,8 @@
 #   of the marked group led by perl `run`, not its leader; K11 the command's signal dispositions (INT/QUIT ignored as a
 #   background job, TERM default); K12a STOP+CONT of the holder's group (at once, paused, exit 0); K12b both groups;
 #   G3 a holder that lost the race writes 75 to its code file; G4 SLOT_RETRY_RC=75 under STOP+CONT goes back to the
-#   queue; G5 kill -9 of the holder after STOP+CONT of its group: 137.
+#   queue; G5 kill -9 of the holder after STOP+CONT of its group: 137; F1 the holder's code is the leader's code file,
+#   F2 slot_run's is the holder's code file (each file wins over the exit status it accompanies).
 H=${SLOTS_H:-${0:A:h:h}/scripts}
 zmodload zsh/datetime zsh/system
 T=$(mktemp -d "${${TMPDIR:-/tmp}%/}/slots-rc.XXXXXX"); T=${T:A}
@@ -178,6 +179,17 @@ waitfor '[[ -e $T/g3.held ]]'
 perl $H/slot-group.pl lead zsh $H/slot-holder.zsh $T/g3.got $S1 true; rc=$?
 ok "G3. a holder that lost the race exits 75 and writes 75 to <got-file>.rc" '(( rc == 75 )) && [[ $(cat $T/g3.got.rc 2>/dev/null) == 75 ]]' "rc $rc, file '$(cat $T/g3.got.rc 2>&1)'"
 kill -9 $f3 2>/dev/null
+
+# the code files are the source, not the exit status: a copy of slot-group.pl whose leader writes the code + 100 to the
+# file (it still exits with the code), and a holder stand-in that writes 7 to <got-file>.rc and exits 3
+HF=$T/hf; cp -R $H $HF
+perl -pi -e 's/print\(\$f "\$rc\\n"\)/print(\$f (\$rc + 100) . "\\n")/' $HF/slot-group.pl
+ok "F1. (setup) the copy's leader writes the code + 100" 'grep -q "rc + 100" $HF/slot-group.pl'
+$HF/heavy.sh sh -c 'exit 3' > $T/f1.out 2>&1; rc=$?
+ok "F1. the holder takes the command's code from <slot>.rc.<pgid> (103 from the copy), not from the leader's exit (3)" '(( rc == 103 ))' "rc $rc; $(cat $T/f1.out)"
+: > $T/f2.got
+zsh -c 'source "$1/slots.zsh" || exit $?; zsh -c "print -r -- 7 > \$1.rc; exit 3" f2 $2 & _slot_holder_rc $! $2; print -r -- $REPLY' f2 $H $T/f2.got > $T/f2.out 2>&1
+ok "F2. slot_run takes the holder's code from <got-file>.rc (7), not from its exit status (3)" '[[ $(<$T/f2.out) == 7 ]]' "$(cat $T/f2.out)"
 
 print -r -- "slots-rc: $pass ok, $fail failed"
 (( fail == 0 ))
